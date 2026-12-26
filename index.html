@@ -246,6 +246,11 @@ button{cursor:pointer}
   background:linear-gradient(180deg,#FFF6D8 0%,#F0D38E 45%,#B9893A 100%);-webkit-background-clip:text;background-clip:text;color:transparent;
   filter:drop-shadow(0 4px 0 #8E0E13) drop-shadow(0 10px 18px rgba(120,60,10,.35))}
 .toast .ts{display:inline-block;margin-top:10px;background:var(--red);color:#fff;font-size:14px;padding:5px 14px;border-radius:99px;letter-spacing:.08em;box-shadow:0 6px 16px rgba(184,20,27,.3)}
+.grow{display:block;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--gray-1);padding:12px 0;font:inherit;color:inherit;cursor:pointer}
+.grow:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+.gtop{display:flex;align-items:center;gap:8px;font-size:14px}.gtop>b{flex:1;font-size:15px;overflow-wrap:anywhere}.gtop .red{color:var(--red)}
+.gbar{display:block;height:8px;border-radius:4px;background:var(--gray-1);margin:8px 0;overflow:hidden}.gbar i{display:block;height:100%;background:linear-gradient(90deg,#E6CC92,#C9A25E)}
+.gsub{display:block;font-size:13px;line-height:1.6;color:var(--ink-2)}
 .demo-bar{position:sticky;top:0;z-index:45;background:#FFF3CD;color:#6B4A00;text-align:center;font-weight:700;font-size:14px;padding:8px 12px}
 .fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:40}
 .fh-banner{position:fixed;left:50%;top:22%;transform:translate(-50%,-50%);z-index:51;pointer-events:none;text-align:center;opacity:0}
@@ -646,7 +651,7 @@ function wealthHTML(record){
    View: TEAM（SM：小組的；AM：小組的＋通訊處）
    ========================================================= */
 let SESSION = null;                       // { pack, updatedAt }：登入者本人的資料包
-const TEAM = { sort: 'lines', sub: '' };  // 排序方式；通訊處頁目前選的小組
+const TEAM = { sort: 'lines', sub: '', gsort: 'rate' };  // 成員排序；通訊處頁目前選的小組（第幾組）；小組排序
 function tabBar(pack, cur){
   if(!pack || pack.role === 'LA') return '';
   const tabs = [['self', '自己的'], ['group', '小組的']].concat(pack.role === 'AM' ? [['unit', '通訊處']] : []);
@@ -671,7 +676,7 @@ function renderTeam(scope){
   window.scrollTo(0, 0);
   const pack = SESSION.pack, money = n => '$' + n.toLocaleString('en-US');
   const groups = scope === 'unit' ? (pack.groups || []) : [];
-  const sub = scope === 'unit' ? groups.find(g => g.name === TEAM.sub) : null;
+  const sub = scope === 'unit' ? groups[TEAM.sub] : null;
   let list = scope === 'unit' ? pack.unit : pack.group;
   if(sub) list = list.filter(r => sub.ids.includes(r.employee_id));
   const rows = list.map(r => { const ev = BingoEngine.evaluate(r);
@@ -680,6 +685,12 @@ function renderTeam(scope){
   const sum = f => rows.reduce((t, x) => t + f(x), 0);
   const dist = [0, 1, 2, 3, 4, 5, 6, 8].map(n => [n, rows.filter(x => x.ev.count === n).length]);
   const maxd = Math.max(1, ...dist.map(d => d[1]));
+  const gs = sub ? [] : groups.map((g, i) => {
+    const m = rows.filter(x => g.ids.includes(x.r.employee_id)), act = m.filter(x => x.n > 0).length, add = f => m.reduce((t, x) => t + f(x), 0);
+    return { i, name: g.name, other: g.name === '其他成員', n: m.length, act, rate: m.length ? act / m.length : 0, avg: m.length ? add(x => x.ev.count) / m.length : 0,
+      items: ITEM_KEYS.map(([k, t]) => `${k === 'card_count' ? '卡' : k === 'securities_count' ? '證' : k === 'new_premium_count' ? '繳' : t} ${add(x => +x.r[k] || 0)}`).join('・'),
+      lit: m.filter(x => x.ev.count > 0).length, fh: m.filter(x => x.ev.fullHouse).length, red: add(x => x.red) };
+  }).sort((a, b) => a.other - b.other || (TEAM.gsort === 'rate' ? b.rate - a.rate || b.avg - a.avg : b.avg - a.avg || b.rate - a.rate));
   rows.sort((a, b) => TEAM.sort === 'lines' ? (b.ev.count - a.ev.count || b.n - a.n) : (b.n - a.n || b.ev.count - a.ev.count));
   const near = rows.filter(x => x.near.length);
   const who = r => `${esc(r.english_name || '外勤夥伴')}<span class="mid">${esc(r.employee_id)}</span>`;
@@ -704,7 +715,7 @@ function renderTeam(scope){
       </section>
       ${groups.length ? `<section class="card"><label class="label" for="subg">查看範圍</label>
         <select class="selectg" id="subg"><option value="">全處（${pack.unit.length} 人）</option>
-        ${groups.map(g => `<option value="${esc(g.name)}" ${sub && sub.name === g.name ? 'selected' : ''}>${esc(g.name)}（${g.ids.length} 人）</option>`).join('')}</select></section>` : ''}
+        ${groups.map((g, i) => `<option value="${i}" ${sub === g ? 'selected' : ''}>${esc(g.name)}（${g.ids.length} 人）</option>`).join('')}</select></section>` : ''}
 
       <section class="card">
         <h2><span class="bar"></span>團隊總覽</h2>
@@ -716,6 +727,16 @@ function renderTeam(scope){
           <div class="tstat gold"><div class="k">抽獎券合計</div><div class="v">${sum(x => x.ev.tickets)}<small>張</small></div></div>
         </div>
       </section>
+
+      ${gs.length ? `<section class="card">
+        <h2><span class="bar"></span>各小組現況</h2>
+        <div class="sortbar"><button data-gsort="rate" class="${TEAM.gsort === 'rate' ? 'on' : ''}">依參與率</button><button data-gsort="avg" class="${TEAM.gsort === 'avg' ? 'on' : ''}">依平均連線數</button></div>
+        ${gs.map(g => `<button class="grow" data-g="${g.i}">
+          <span class="gtop"><b>${esc(g.name)}</b><span>參與率 <b class="red">${Math.round(g.rate * 100)}%</b>（${g.act} / ${g.n} 人）</span><span class="go">›</span></span>
+          <span class="gbar"><i style="width:${g.rate * 100}%"></i></span>
+          <span class="gsub">${g.items}</span>
+          <span class="gsub">平均 ${g.avg.toFixed(1)} 條・有連線 ${g.lit} 人・大滿貫 ${g.fh} 人・小紅包 ${money(g.red)}</span></button>`).join('')}
+      </section>` : ''}
 
       <section class="card">
         <h2><span class="bar"></span>連線分布</h2>
@@ -744,13 +765,15 @@ function renderTeam(scope){
   bindPrivacy(); bindTabs();
   $('#back').addEventListener('click', () => renderHome(pack.me.employee_id));
   const sg = $('#subg'); if(sg) sg.addEventListener('change', () => { TEAM.sub = sg.value; renderTeam(scope); });
+  app.querySelectorAll('[data-gsort]').forEach(b => b.addEventListener('click', () => { const y = scrollY; TEAM.gsort = b.dataset.gsort; renderTeam(scope); window.scrollTo(0, y); }));
+  app.querySelectorAll('[data-g]').forEach(b => b.addEventListener('click', () => { TEAM.sub = b.dataset.g; renderTeam(scope); }));
   app.querySelectorAll('[data-sort]').forEach(b => b.addEventListener('click', () => { TEAM.sort = b.dataset.sort; renderTeam(scope); }));
   app.querySelectorAll('.mrow').forEach(b => b.addEventListener('click', () =>
     renderPersonal({record: rows[+b.dataset.i].r, updatedAt: SESSION.updatedAt, pack, from: scope})));
 }
 
 async function renderPersonal({record, updatedAt, pack, from}){
-  if(pack && !from) SESSION = {pack, updatedAt};
+  if(pack && !from){ SESSION = {pack, updatedAt}; TEAM.sub = ''; }
   const pool = await DataService.getPoolTickets();
   window.scrollTo(0,0);
   const ev = BingoEngine.evaluate(record);
