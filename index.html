@@ -251,6 +251,11 @@ button{cursor:pointer}
 .gtop{display:flex;align-items:center;gap:8px;font-size:14px}.gtop>b{flex:1;font-size:15px;overflow-wrap:anywhere}.gtop .red{color:var(--red)}
 .gbar{display:block;height:8px;border-radius:4px;background:var(--gray-1);margin:8px 0;overflow:hidden}.gbar i{display:block;height:100%;background:linear-gradient(90deg,#E6CC92,#C9A25E)}
 .gsub{display:block;font-size:13px;line-height:1.6;color:var(--ink-2)}
+.grow.still{cursor:default}
+.goal{padding:10px 0;border-top:1px solid var(--gray-1)}.goal .gp{flex:none;min-width:52px;text-align:right;font-size:20px;color:var(--red)}.gsub b{color:var(--ink)}
+.toprow{display:flex;align-items:center;gap:12px;padding:11px 2px;border-top:1px solid var(--gray-1)}
+.toprow .medal{width:32px;height:32px;flex:none;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:14px;background:var(--gold-3);color:var(--gold-ink)}
+.toprow .who{flex:1;min-width:0}.toprow .avg{flex:none;font-size:13px;color:var(--ink-2)}.toprow .avg b{font-size:20px;color:var(--red)}
 .demo-bar{position:sticky;top:0;z-index:45;background:#FFF3CD;color:#6B4A00;text-align:center;font-weight:700;font-size:14px;padding:8px 12px}
 .fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:40}
 .fh-banner{position:fixed;left:50%;top:22%;transform:translate(-50%,-50%);z-index:51;pointer-events:none;text-align:center;opacity:0}
@@ -440,6 +445,7 @@ const BingoEngine = (() => {
    ========================================================= */
 const DataService = {
   // 回傳 { pack, updatedAt }；pack = { me, role:'LA'|'SM'|'AM', label, group:[…], unit:[…], unit_name, groups:[{name, ids}] }
+  // 營業群主管：pack = { me, role:'HEAD', label, areas:[{…加總, units:[{…加總, groups:[加總]}], top}], others:[加總], top }；top＝轉介前五名（只有英文名、通訊處、件數）
   // 員編或後 4 碼不對一律回傳 null；連不上網路則丟出錯誤
   async getProgress(id, pin){
     const {code} = await this.getStats(), enc = new TextEncoder();
@@ -613,6 +619,7 @@ function renderHome(prefill=''){
     if(!res){ msg.textContent = Tries.wait() ? locked() : '查無資料，請確認員編與手機後 4 碼'; input.classList.add('err'); $('#pin').classList.add('err'); return; }
     Tries.set({n:0, until:0});
     input.blur();
+    if(res.pack.role === 'HEAD'){ SESSION = {pack: res.pack, updatedAt: res.updatedAt}; Object.assign(HEAD, {area: '', unit: '', sort: 'rate'}); renderHead(); return; }
     renderPersonal({record: res.pack.me, updatedAt: res.updatedAt, pack: res.pack});
   });
 }
@@ -770,6 +777,100 @@ function renderTeam(scope){
   app.querySelectorAll('[data-sort]').forEach(b => b.addEventListener('click', () => { TEAM.sort = b.dataset.sort; renderTeam(scope); }));
   app.querySelectorAll('.mrow').forEach(b => b.addEventListener('click', () =>
     renderPersonal({record: rows[+b.dataset.i].r, updatedAt: SESSION.updatedAt, pack, from: scope})));
+}
+
+/* =========================================================
+   View: HEAD（營業群主管：營業群 → 通訊處 → 小組，只有加總；個人只列轉介前五名）
+   ========================================================= */
+const HEAD = { area: '', unit: '', sort: 'rate' };  // 第幾個營業群（''＝總覽）；第幾個通訊處；排序
+const TOP_MIN = 3, TOP_N = 5;                       // 優秀小組：至少 3 人才排名，取前 5 名
+function renderHead(){
+  window.scrollTo(0, 0);
+  const {pack, updatedAt} = SESSION, areas = pack.areas, many = areas.length > 1;
+  const area = many ? areas[HEAD.area] : areas[0], unit = area && area.units[HEAD.unit];
+  const rate = s => s.people ? s.active / s.people : 0, avg = s => s.people ? s.lines / s.people : 0;
+  const add = f => areas.reduce((t, a) => t + f(a), 0);
+  const all = unit || area || { name: areas.map(a => a.name).join('＋'), people: add(a => a.people), active: add(a => a.active), lines: add(a => a.lines), lit: add(a => a.lit),
+    full: add(a => a.full), red: add(a => a.red), tickets: add(a => a.tickets), items: Object.fromEntries(Object.keys(areas[0].items).map(k => [k, add(a => a.items[k])])) };
+  const other = s => s.name === '其他成員';
+  // BSC 目標：全通路目標依雇傭制人數分給各營業群
+  const BSC = [['card', '信用卡', '張'], ['richart', '數位帳戶（Richart）', '戶'], ['stock', '證券戶', '戶']];
+  const goalOf = k => (area ? [area] : areas).reduce((t, a) => t + a.target[k], 0);
+  const pct = (n, t) => Math.floor(n / t * 100);  // 無條件捨去，差 1 戶不會顯示 100%
+  const hired = (area ? [area] : areas).reduce((t, a) => t + a.hired, 0);
+  const bsc = unit ? '' : `<section class="card"><h2><span class="bar"></span>BSC 目標達成率</h2>
+    ${BSC.map(([k, t, u]) => { const n = all.items[k], g = goalOf(k); return `<div class="goal"><span class="gtop"><b>${t}</b><span>${n} / ${g} ${u}</span><b class="gp">${pct(n, g)}%</b></span>
+      <span class="gbar"><i style="width:${Math.min(100, n / g * 100)}%"></i></span>
+      <span class="gsub">${n >= g ? '已達標' : `還差 ${g - n} ${u}`}</span></div>`; }).join('')}
+    <div class="note">※ Q1 目標${hired < pack.hired ? `依雇傭制人數分配：${hired} / ${pack.hired} 人` : '為全通路合計'}。</div></section>`;
+  const order = (a, b) => other(a.s) - other(b.s) || (HEAD.sort === 'rate' ? rate(b.s) - rate(a.s) || avg(b.s) - avg(a.s) : avg(b.s) - avg(a.s) || rate(b.s) - rate(a.s));
+  const detail = s => `<span class="gbar"><i style="width:${rate(s) * 100}%"></i></span>
+    <span class="gsub">Richart ${s.items.richart}・卡 ${s.items.card}・證 ${s.items.stock}・繳 ${s.items.pay}</span>
+    <span class="gsub">平均 ${avg(s).toFixed(1)} 條・有連線 ${s.lit} 人・大滿貫 ${s.full} 人・小紅包 ${money(s.red)}</span>
+    ${s.target ? `<span class="gsub">BSC 達成率　卡 <b>${pct(s.items.card, s.target.card)}%</b>・數位帳戶 <b>${pct(s.items.richart, s.target.richart)}%</b>・證券 <b>${pct(s.items.stock, s.target.stock)}%</b></span>` : ''}`;
+  const head = s => `<span>參與率 <b class="red">${Math.round(rate(s) * 100)}%</b>（${s.active} / ${s.people} 人）</span>`;
+  // key：點下去要進到哪一層（'area'、'unit'）；小組是最後一層，不能點
+  const list = (title, key, items, sort = true) => `<section class="card"><h2><span class="bar"></span>${title}</h2>
+    ${sort && items.length > 1 ? `<div class="sortbar"><button data-hsort="rate" class="${HEAD.sort === 'rate' ? 'on' : ''}">依參與率</button><button data-hsort="avg" class="${HEAD.sort === 'avg' ? 'on' : ''}">依平均連線數</button></div>` : ''}
+    ${items.map((s, i) => ({s, i})).sort(order).map(({s, i}) => key
+      ? `<button class="grow" data-${key}="${i}"><span class="gtop"><b>${esc(s.name)}</b>${head(s)}<span class="go">›</span></span>${detail(s)}</button>`
+      : `<div class="grow still"><span class="gtop"><b>${esc(s.name)}</b>${head(s)}</span>${detail(s)}</div>`).join('')}</section>`;
+  const top = (area ? [area] : areas).flatMap(a => a.units.flatMap(u => u.groups.map(g => ({g, u}))))
+    .filter(x => !other(x.g) && x.g.people >= TOP_MIN && x.g.lines > 0)
+    .sort((a, b) => avg(b.g) - avg(a.g) || rate(b.g) - rate(a.g)).slice(0, TOP_N);
+  const best = unit ? '' : `<section class="card"><h2><span class="bar"></span>優秀小組</h2>
+    ${top.length ? top.map(({g, u}, i) => `<div class="toprow"><span class="medal">${i + 1}</span>
+      <span class="who"><b>${esc(g.name)}</b><span class="gsub">${esc(u.name)}・${g.people} 人・參與率 ${Math.round(rate(g) * 100)}%・大滿貫 ${g.full} 人</span></span>
+      <span class="avg"><b>${avg(g).toFixed(1)}</b> 條</span></div>`).join('') : '<div class="muted small">目前還沒有小組連線。</div>'}
+    <div class="note">※ 依每人平均連線數排名，取前 ${TOP_N} 名；${TOP_MIN} 人以上的小組才列入。</div></section>`;
+  const t5 = (area && many ? area : pack).top;
+  const stars = unit ? '' : `<section class="card"><h2><span class="bar"></span>轉介前五名</h2>
+    ${t5.list.length ? t5.list.map((p, i) => `<div class="toprow"><span class="medal">${i + 1}</span>
+      <span class="who"><b>${esc(p.name)}</b><span class="gsub">${esc(p.unit)}・Richart ${p.items.richart}・卡 ${p.items.card}・證 ${p.items.stock}・繳 ${p.items.pay}</span></span>
+      <span class="avg"><b>${p.total}</b> 件</span></div>`).join('') : '<div class="muted small">目前還沒有轉介。</div>'}
+    <div class="note">※ Richart、信用卡、證券、台新繳費合計；處經理不列入。${t5.more ? `另有 ${t5.more} 人同為 ${t5.list[t5.list.length - 1].total} 件。` : ''}</div></section>`;
+  const tabs = many && !unit ? `<div class="vtabs" role="tablist">${[['', '總覽']].concat(areas.map((a, i) => [i, a.name])).map(([k, t]) =>
+    `<button class="vtab ${k === HEAD.area ? 'on' : ''}" role="tab" aria-selected="${k === HEAD.area}" data-area="${k}">${esc(t)}</button>`).join('')}</div>` : '';
+  app.innerHTML = `
+  <div class="view">
+    <header class="band">
+      ${bandDeco()}
+      <div class="topbar"><button class="back" id="back">${unit ? `‹ 返回${esc(area.name)}` : '‹ 重新查詢'}</button></div>
+      <div class="ptitle">三金開泰・金金得意 <em>BINGO！</em></div>
+      ${tabs}
+      <div style="height:6px"></div>
+    </header>
+    <div class="wrap">
+      <section class="card profile">
+        <div class="who">
+          <div class="name">${esc(all.name)}</div>
+          <div class="eid">共 ${all.people} 人</div>
+          <div class="rolechip">${esc(pack.me.english_name)}　${esc(pack.label)}</div>
+          <div class="upd">最後更新 ${fmtTime(updatedAt)}</div>
+        </div>
+        <div class="linestat"><div class="n">${Math.round(rate(all) * 100)}<small>%</small></div><div class="l">參與率</div></div>
+      </section>
+      ${bsc}
+      <section class="card">
+        <h2><span class="bar"></span>${unit ? '通訊處總覽' : area ? '營業群總覽' : '全通路總覽'}</h2>
+        <div class="tgrid">
+          ${[['Richart', 'richart', '戶'], ['信用卡', 'card', '戶'], ['證券', 'stock', '戶'], ['台新繳費', 'pay', '件']].map(([t, k, u]) => `<div class="tstat"><div class="k">${t}</div><div class="v">${all.items[k]}<small>${u}</small></div></div>`).join('')}
+          <div class="tstat"><div class="k">平均連線數</div><div class="v">${avg(all).toFixed(1)}<small>條</small></div></div>
+          <div class="tstat"><div class="k">Full House</div><div class="v">${all.full}<small>人</small></div></div>
+          <div class="tstat gold"><div class="k">預估小紅包合計</div><div class="v">${money(all.red)}</div></div>
+          <div class="tstat gold"><div class="k">抽獎券合計</div><div class="v">${all.tickets}<small>張</small></div></div>
+        </div>
+      </section>
+      ${unit ? list('各小組現況', '', unit.groups) : area ? (pack.others.length ? list('各營業群概況', '', [area, ...pack.others], false) : '') + best + stars + list('各通訊處現況', 'unit', area.units) : list('各營業群現況', 'area', areas) + best + stars}
+      ${PRIVACY_FOOT}
+      <div class="footer">活動期間 ${esc(CONFIG.period)}</div>
+    </div>
+  </div>`;
+  bindPrivacy();
+  $('#back').addEventListener('click', () => { if(unit){ HEAD.unit = ''; renderHead(); } else renderHome(pack.me.employee_id); });
+  app.querySelectorAll('[data-area]').forEach(b => b.addEventListener('click', () => { HEAD.area = b.dataset.area === '' ? '' : +b.dataset.area; renderHead(); }));
+  app.querySelectorAll('[data-unit]').forEach(b => b.addEventListener('click', () => { HEAD.unit = +b.dataset.unit; renderHead(); }));
+  app.querySelectorAll('[data-hsort]').forEach(b => b.addEventListener('click', () => { const y = scrollY; HEAD.sort = b.dataset.hsort; renderHead(); window.scrollTo(0, y); }));
 }
 
 async function renderPersonal({record, updatedAt, pack, from}){
